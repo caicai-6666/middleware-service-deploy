@@ -1,8 +1,8 @@
 # 复制为 platform.yaml；替换所有示例密钥，不要提交实际配置。
 # a2a_max_inflight 为本平台消费窗口，省略或 null 时使用环境默认值；仅接受 1～100 的整数。
 # knowledge-accumulation 用于单聊反馈窗口，子管理平台用于请求窗口，两者独立。
-# A2A 子平台须同时设置 supports_a2a=true 和 is_sub_management_platform=true。
-# 子管理平台必须填写非空 a2aresponsibility，例如“负责解答合同相关问题。”。
+# A2A 子平台须同时设置 supports_a2a=true 和 is_sub_management_platform=true，并填写非空 a2aresponsibility，例如“负责解答合同相关问题。”。
+# supports_auto_ops 声明是否参与自动化运维（默认 false），仅作公开元数据透传。
 platforms:
   - code: registry
     name: 注册中心
@@ -16,6 +16,7 @@ platforms:
     is_sub_management_platform: false
     a2aresponsibility: ""
     is_management_entry: false
+    supports_auto_ops: true
     a2a_max_inflight: null
 
   - code: knowledge-accumulation
@@ -26,6 +27,7 @@ platforms:
     is_sub_management_platform: false
     a2aresponsibility: ""
     is_management_entry: false
+    supports_auto_ops: true
     a2a_max_inflight: null
 
   - code: platform-a
@@ -36,4 +38,16 @@ platforms:
     is_sub_management_platform: false
     a2aresponsibility: ""
     is_management_entry: false
+    supports_auto_ops: true
+    a2a_max_inflight: null
+
+  - code: ops-platform
+    name: 现象自动化运维管理平台
+    description: 统一开关用户反馈通道、按批次收集与清理反馈，并发布反馈处理结果。
+    secret: "change-this-ops-platform-key"
+    supports_a2a: false
+    is_sub_management_platform: false
+    a2aresponsibility: ""
+    is_management_entry: true
+    supports_auto_ops: false
     a2a_max_inflight: null

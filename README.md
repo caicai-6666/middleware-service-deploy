@@ -34,7 +34,7 @@ cp platform.yaml.example platform.yaml
 
 修改 `.env` 中 RabbitMQ 和 Redis 的密码；不要使用示例值。修改 platform.yaml 中每个平台的 secret，代号与密钥必须唯一。注册中心代码须与 `RABBITMQ_REGISTRY_PLATFORM_CODE` 一致，默认 registry。
 
-platform.yaml 示例包含 registry、knowledge-accumulation 和 platform-a。knowledge-accumulation 用于用户总表、登录成功缓存及管理员总表接口；若使用用户登录功能，必须保留这个固定平台代码并设置独立密钥。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 supports_a2a（是否参与 A2A 协议）、is_sub_management_platform（是否为子管理平台）和 is_management_entry（是否为管理平台入口），三个标记独立、默认 false，按实际情况设置，不改变平台登录及其他消息流权限。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true。is_sub_management_platform=true 时必须填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。升级前检查现有子管理平台已填写该字段，否则后端启动校验会失败。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
+platform.yaml 示例包含 registry、knowledge-accumulation、platform-a 和 ops-platform。knowledge-accumulation 用于用户总表、登录成功缓存及管理员总表接口；若使用用户登录功能，必须保留这个固定平台代码并设置独立密钥。ops-platform 用于用户反馈通道开关、整批拉取与清理、截图读取及处理结果发布，需与 `FEEDBACK_OPS_PLATFORM_CODE` 一致。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 supports_a2a（是否参与 A2A 协议）、is_sub_management_platform（是否为子管理平台）、is_management_entry（是否为管理平台入口）和 supports_auto_ops（是否参与自动化运维），四个标记独立、默认 false，按实际情况设置，不改变平台登录、反馈及消息流权限。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true，并填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
 
 description 支持 Markdown 字符串，可用 YAML 的 `|` 保留换行；后端原样返回，展示由调用端渲染。密钥直接写在 YAML 中，不展开环境变量。
 
@@ -86,9 +86,10 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `PLATFORM_HEARTBEAT_INTERVAL_SECONDS` | 建议心跳 30 秒，须小于会话有效期。 |
 | `PLATFORM_SESSION_CLEANUP_INTERVAL_SECONDS` | 失活资源清理间隔 10 秒。 |
 | `USER_CACHE_TTL_SECONDS` | 用户登录 TTL 90 秒，有效查询时续期。 |
-| `ASSISTANT_TASK_MAX_PER_USER`、`ASSISTANT_TASK_LEASE_SECONDS`、`ASSISTANT_TASK_RECEIPT_TTL_SECONDS` | 每用户 1000 个任务、执行租约 300 秒、确认后幂等记录保留 86400 秒。 |
-| `ASSISTANT_USER_MESSAGE_MERGE_MAX_MESSAGES`、`ASSISTANT_USER_MESSAGE_MERGE_MAX_BYTES`、`ASSISTANT_USER_MESSAGE_MERGE_INTERVAL_SECONDS` | 用户任务最多合并 20 条、65536 原文字节，相邻消息间隔不超过 30 秒。 |
-| `ASSISTANT_TASK_MAX_FILES`、`ASSISTANT_TASK_MAX_FILE_BYTES` | 每条任务最多 10 个附件（合并后也计数），单个附件最多 20971520 字节。 |
+| `FEEDBACK_OPS_PLATFORM_CODE` | 默认 ops-platform，决定半自动化运维平台角色。 |
+| `FEEDBACK_MAX_FILES`、`FEEDBACK_MAX_FILE_BYTES` | 单条用户反馈最多 5 张截图（仅 png/jpg/jpeg/webp），单张最多 10485760 字节（10 MiB）。 |
+| `FEEDBACK_MAX_ITEMS_PER_BATCH`、`FEEDBACK_BATCH_ACK_RECEIPT_TTL_SECONDS` | 单活跃反馈收集批次最多 5000 条，结批 ack 回执保留 86400 秒。 |
+| `FEEDBACK_RESULT_MAX_PER_PLATFORM`、`FEEDBACK_RESULT_LEASE_SECONDS`、`FEEDBACK_RESULT_RECEIPT_TTL_SECONDS` | 各子平台处理结果队列最多 1000 条，认领租约 300 秒，ack 回执保留 86400 秒。 |
 | `PLATFORM_A2A_MAX_INFLIGHT_PER_PLATFORM` | 默认消费窗口 3，范围 1～100；平台 YAML 的 a2a_max_inflight 可覆盖。 |
 | `PLATFORM_A2A_MAX_TASKS_PER_PLATFORM` | 子平台未完成请求和顶层未确认单聊反馈各自最多 1000 条。 |
 | `PLATFORM_A2A_LEASE_SECONDS` | 请求与单聊反馈租约 300 秒，使用对应 pull 显式续租。 |
@@ -101,21 +102,18 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `REDIS_DB`、`REDIS_KEY_PREFIX`、`REDIS_MAX_CONNECTIONS` | 默认 0、middleware-service、20。 |
 | `INGESTION_CACHE_*`、`REVIEW_CACHE_*`、`DELETION_CACHE_*`、`DELETION_REVIEW_CACHE_*`、`FILE_PERMISSION_CACHE_*` | 五类独立预取缓存，每个平台每流默认 100 条、4194304 字节原始负载。 |
 
-用户资料、登录 token 映射、平台管理员、助理任务和平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
+用户资料、登录 token 映射、平台管理员、用户反馈批次与处理结果队列以及平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
 
 ---
 
-## AI 个人助理任务
+## 用户反馈与处理结果队列
 
-每个 userid 使用一个 Redis 优先级任务队列，不增加 RabbitMQ Stream，也不创建结果队列。接口契约见后端仓库的 [AI 个人助理任务接口](middleware-service/description/api/assistant-task.md)，实现与配置说明见[助理任务队列](middleware-service/description/capability/application/assistant-task.md)。
+使用现有 Redis 与独立截图目录 `/workspace/data/feedback/file` 实现两条完全解耦的协同链路，不新增 RabbitMQ 流。接口契约见后端仓库的[用户反馈与处理结果 API](middleware-service/description/api/feedback.md)，设计与配置见[用户反馈与结果队列服务](middleware-service/description/capability/application/feedback.md)。
 
-- 接口前缀为 `/middleware-service/api/assistant/tasks`，提供 POST publish、pull、ack 和 GET status；均使用平台 Bearer Token。目前所有已认证平台均可操作指定用户的任务，接入平台负责用户及来源的业务校验。
-- 优先级依次为 reminder、user_message、assistant_message、heartbeat；同级按入队序号排列，执行中的任务不被抢占。过期租约在下次 pull 时恢复领取，外部业务动作需按 task_id 做幂等处理。
-- 仅尚未领取的 user_message 可在配置间隔内合并，合并时间取最新原始消息的接收时间，正文只增加 Markdown 分隔线，原始消息与所属附件分别保留。assistant_message 每次独立入队，不参与合并。
-- 新发布的 assistant_message 必须提供非空白、1～128 字符的 source_assistant_id，JSON 与 multipart 均适用，缺失或无效返回 422；其他类型可省略。该字段用于标识发送方助理，不由目标 userid 推断。历史无来源任务仍可 pull/ack；重试时不能通过补填来源覆盖旧发布记录。
-- status 返回当前是否有租约有效的任务，以及上次成功 ack 心跳任务的时间；仅发布或领取心跳不会更新时间，也不会自动续期平台或用户登录。心跳由生产端定期发布。
+- **上行反馈批次链路**（`/middleware-service/api/feedbacks/*`）：由 `ops-platform` 调用 `channel-switch` 控制接收开关（未 `ack` 关闭后重开续接原 `batch_id`）；业务子平台在通道开启时提交反馈与截图，Redis Lua 原子强制「一人一平台一批次限一条」；`ops-platform` 幂等整批 `pull` 并通过 `GET /middleware-service/api/resource/feedbacks/{file_id}` 流式下载截图，修复完成后关闭通道并调用结批 `ack` 统一清除本批缓存与磁盘截图。
+- **下行处理结果链路**（`/middleware-service/api/feedback-results/*`）：不按批次隔离，由 `ops-platform` 按 `target_platform_code` 发布单条处理结论，各业务子平台按独立 FIFO 队列单条 `pull`（带认领租约）与单条 `ack`；上行批次 `ack` 不影响下行结果队列中的未消费消息。
 
-助理任务元数据由 redis-data 持久化，附件由 assistant-files 持久化；确认完成后才删除附件。给用户的结果由执行平台直接发送，给其他助理的消息重新 publish，业务动作完成后再 ack 原任务。
+升级时重建后端镜像并执行 `docker compose up -d --wait backend`，使新增 `feedback-files` 卷与 `FEEDBACK_*` 参数注入生效。
 
 ---
 
@@ -175,7 +173,7 @@ docker compose up -d --no-deps --wait rabbitmq
 | `redis-data` | `/data` | Redis AOF 数据。 |
 | `backend-files` | `/workspace/data/ingestion-request/file` | 待入库请求附件，registry ack 后清理。 |
 | `deletion-files` | `/workspace/data/deletion-request/file` | 兼容历史带附件删除申请；新删除申请不上传文件。 |
-| `assistant-files` | `/workspace/data/assistant-task/file` | 助理任务临时附件，任务 ack 成功后清理，清理失败可重试相同 ack。 |
+| `feedback-files` | `/workspace/data/feedback/file` | 用户反馈临时截图，仅 `ops-platform` 可读取，结批 `ack` 成功后统一清理。 |
 
 Redis 使用 AOF everysec、无周期 RDB，异常断电不保证零丢失。当前两个中间件均为单节点，不提供高可用；持久卷不能替代备份。不要通过 `docker compose down -v` 更新配置，它会删除持久卷中的业务数据。
 
@@ -185,9 +183,9 @@ docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
 docker compose exec rabbitmq rabbitmq-diagnostics -q check_running
 ```
 
-停止容器可使用 `docker compose stop`，保留命名卷。备份和恢复时需同时考虑 RabbitMQ 消息引用的入库附件，以及 Redis 助理任务与 assistant-files 卷，保持消息、消费状态和文件的一致性。
+停止容器可使用 `docker compose stop`，保留命名卷。备份和恢复时需同时考虑 RabbitMQ 消息引用的入库附件，以及 Redis 反馈元数据与 `feedback-files` 卷，保持消息、消费状态和文件的一致性。
 
-助理任务 publish 兼容纯文本 JSON 与 multipart 多附件请求，文件显式传递后缀；合并时在各条原始用户消息中保留所属附件。文件由已认证平台通过 GET /middleware-service/api/resource/assistant-tasks/{file_id}?file_extension=pdf 下载，审核附件仍只允许 registry 读取。新增该功能后需重建后端镜像并执行 docker compose up -d --wait backend，使新增 assistant-files 卷及参数注入生效；不需要变更 RabbitMQ 流。已有容器文件系统中若已存有助理文件，应在挂载新卷前迁移，避免新卷遮蔽旧路径。
+原个人助理任务队列已从后端移除，本次同步下线 `assistant-files` 卷及 `ASSISTANT_*` 环境变量；生产升级确认旧卷无保留需求后，可按需手动执行 `docker volume rm` 清理历史孤立卷。
 
 ---
 

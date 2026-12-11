@@ -34,7 +34,7 @@ cp platform.yaml.example platform.yaml
 
 修改 `.env` 中 RabbitMQ 和 Redis 的密码；不要使用示例值。修改 platform.yaml 中每个平台的 secret，代号与密钥必须唯一。注册中心代码须与 `RABBITMQ_REGISTRY_PLATFORM_CODE` 一致，默认 registry。
 
-platform.yaml 示例包含 registry、knowledge-accumulation、platform-a 和 ops-platform。knowledge-accumulation 用于用户总表、登录成功缓存及管理员总表接口；若使用用户登录功能，必须保留这个固定平台代码并设置独立密钥。ops-platform 用于用户反馈通道开关、整批拉取与清理、截图读取及处理结果发布，需与 `FEEDBACK_OPS_PLATFORM_CODE` 一致。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 supports_a2a（是否参与 A2A 协议）、is_sub_management_platform（是否为子管理平台）、is_management_entry（是否为管理平台入口）和 supports_auto_ops（是否参与自动化运维），四个标记独立、默认 false，按实际情况设置，不改变平台登录、反馈及消息流权限。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true，并填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
+platform.yaml 示例包含 registry、knowledge-accumulation、platform-a、ops-platform 和 idea-garden。knowledge-accumulation 用于用户总表、主用户三分区画像全表同步、登录成功缓存及管理员总表接口；若使用用户登录或画像同步功能，必须保留这个固定平台代码并设置独立密钥。ops-platform 用于用户反馈通道开关、整批拉取与清理、截图读取及处理结果发布，以及消费创意提审包并发布创意处理结果，需与 `FEEDBACK_OPS_PLATFORM_CODE` 一致。idea-garden 用于发布创意提审包并消费运维处理结果，需与 `IDEA_SUBMISSION_SOURCE_PLATFORM_CODE` 一致。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入及主用户三分区画像全表同步仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 supports_a2a（是否参与 A2A 协议）、is_sub_management_platform（是否为子管理平台）、is_management_entry（是否为管理平台入口）和 supports_auto_ops（是否参与自动化运维），四个标记独立、默认 false，按实际情况设置，不改变平台登录、反馈及消息流权限。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true，并填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
 
 description 支持 Markdown 字符串，可用 YAML 的 `|` 保留换行；后端原样返回，展示由调用端渲染。密钥直接写在 YAML 中，不展开环境变量。
 
@@ -90,6 +90,8 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `FEEDBACK_MAX_FILES`、`FEEDBACK_MAX_FILE_BYTES` | 单条用户反馈最多 5 张截图（仅 png/jpg/jpeg/webp），单张最多 10485760 字节（10 MiB）。 |
 | `FEEDBACK_MAX_ITEMS_PER_BATCH`、`FEEDBACK_BATCH_ACK_RECEIPT_TTL_SECONDS` | 单活跃反馈收集批次最多 5000 条，结批 ack 回执保留 86400 秒。 |
 | `FEEDBACK_RESULT_MAX_PER_PLATFORM`、`FEEDBACK_RESULT_LEASE_SECONDS`、`FEEDBACK_RESULT_RECEIPT_TTL_SECONDS` | 各子平台处理结果队列最多 1000 条，认领租约 300 秒，ack 回执保留 86400 秒。 |
+| `IDEA_SUBMISSION_SOURCE_PLATFORM_CODE` | 默认 idea-garden，创意园源平台代号，须与 platform.yaml 一致且不同于 `FEEDBACK_OPS_PLATFORM_CODE`。 |
+| `IDEA_SUBMISSION_QUEUE_MAX_SIZE`、`IDEA_SUBMISSION_LEASE_SECONDS`、`IDEA_SUBMISSION_RECEIPT_TTL_SECONDS` | 创意提审与处理结果双向队列各自最多 1000 条，认领租约 300 秒，ack 及去重回执保留 86400 秒。 |
 | `PLATFORM_A2A_MAX_INFLIGHT_PER_PLATFORM` | 默认消费窗口 3，范围 1～100；平台 YAML 的 a2a_max_inflight 可覆盖。 |
 | `PLATFORM_A2A_MAX_TASKS_PER_PLATFORM` | 子平台未完成请求和顶层未确认单聊反馈各自最多 1000 条。 |
 | `PLATFORM_A2A_LEASE_SECONDS` | 请求与单聊反馈租约 300 秒，使用对应 pull 显式续租。 |
@@ -102,7 +104,7 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `REDIS_DB`、`REDIS_KEY_PREFIX`、`REDIS_MAX_CONNECTIONS` | 默认 0、middleware-service、20。 |
 | `INGESTION_CACHE_*`、`REVIEW_CACHE_*`、`DELETION_CACHE_*`、`DELETION_REVIEW_CACHE_*`、`FILE_PERMISSION_CACHE_*` | 五类独立预取缓存，每个平台每流默认 100 条、4194304 字节原始负载。 |
 
-用户资料、登录 token 映射、平台管理员、用户反馈批次与处理结果队列以及平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
+用户资料、主用户三分区画像、登录 token 映射、平台管理员、用户反馈批次与处理结果队列、创意提审与处理结果双向队列以及平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
 
 ---
 
@@ -114,6 +116,17 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 - **下行处理结果链路**（`/middleware-service/api/feedback-results/*`）：不按批次隔离，由 `ops-platform` 按 `target_platform_code` 发布单条处理结论，各业务子平台按独立 FIFO 队列单条 `pull`（带认领租约）与单条 `ack`；上行批次 `ack` 不影响下行结果队列中的未消费消息。
 
 升级时重建后端镜像并执行 `docker compose up -d --wait backend`，使新增 `feedback-files` 卷与 `FEEDBACK_*` 参数注入生效。
+
+---
+
+## 创意提审与处理结果队列
+
+使用现有 Redis 实现 `idea-garden` 与 `ops-platform` 之间的双向纯 JSON FIFO 队列，不落盘、不新增数据卷或 RabbitMQ 流。接口契约见[创意提审与处理结果 API](middleware-service/description/api/idea-submission.md)，设计与配置见[创意提审双向队列服务](middleware-service/description/capability/application/idea-submission.md)。
+
+- **上行创意提审队列**（`/middleware-service/api/idea-submissions/*`）：由 `idea-garden` 发布多版本打包提审包并按 `submission_id` 原子去重，`ops-platform` 按 FIFO 顺序单条 `pull`（带认领租约，超期自动回队头）与 `ack`。
+- **下行处理结果队列**（`/middleware-service/api/idea-submission-results/*`）：由 `ops-platform` 按 `(submission_id, status)` 去重发布审核或落地状态结果，`idea-garden` 按 FIFO 顺序单条 `pull` 与 `ack`。
+
+升级时确认 `platform.yaml` 已配置 `idea-garden` 与 `ops-platform`，按需在 `.env` 调整 `IDEA_SUBMISSION_*` 参数并执行 `docker compose up -d --build --wait backend`。
 
 ---
 
@@ -162,6 +175,8 @@ docker compose up -d --no-deps --wait rabbitmq
 用户资料同时支持 employment_status（employed 在职、resigned 离职），仅作为资料标识，不改变登录、文件权限或管理员判断。全表注册返回 count 和逐用户状态 users；增量更新与登录查询返回当前任职状态，调用方需同步响应 DTO。全表省略状态会按 employed 覆盖原值，增量省略保留旧值，旧资料缺字段按 employed 读取；无需 Redis 数据迁移或新增环境变量。
 
 注册中心现可调用 POST /middleware-service/api/platform/token/verify 只读校验其他平台令牌；已认证平台可调用 POST /middleware-service/api/user/file-permission 按可信 userid 查询本平台文件等级。两者不续期被查询会话或用户登录，具体权限和错误边界见[平台 API](middleware-service/description/api/platform.md)及[用户 API](middleware-service/description/api/user.md)。这些接口复用现有配置，不新增卷或 RabbitMQ 流。
+
+`knowledge-accumulation` 现可通过 POST /middleware-service/api/user/portraits/full-table 全量同步主用户三分区画像（存入独立 Redis Hash，与 `/api/user/full-table` 写入分离，避免 `registry` 误清空画像；`/api/user/full-table` 仅在移除表外用户时级联清理对应画像）。其他已认证平台调用 POST /middleware-service/api/user/info 时将在基础资料中联合返回可选字段 `portrait`（无画像时为 `null`），不新增卷或环境变量，见[用户 API](middleware-service/description/api/user.md)。
 
 ---
 

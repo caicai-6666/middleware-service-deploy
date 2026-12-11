@@ -21,7 +21,7 @@ platforms:
 
   - code: knowledge-accumulation
     name: 知识沉淀平台
-    description: 同步用户总表、用户成功登录令牌和平台管理员总表。
+    description: 同步用户总表、主用户三分区画像、用户成功登录令牌和平台管理员总表。
     secret: "change-this-knowledge-accumulation-key"
     supports_a2a: false
     is_sub_management_platform: false
@@ -43,11 +43,22 @@ platforms:
 
   - code: ops-platform
     name: 现象自动化运维管理平台
-    description: 统一开关用户反馈通道、按批次收集与清理反馈，并发布反馈处理结果。
+    description: 统一开关用户反馈通道、按批次收集与清理反馈并发布反馈处理结果，同时消费创意提审包并发布处理结果。
     secret: "change-this-ops-platform-key"
     supports_a2a: false
     is_sub_management_platform: false
     a2aresponsibility: ""
     is_management_entry: true
     supports_auto_ops: false
+    a2a_max_inflight: null
+
+  - code: idea-garden
+    name: 现象创意园
+    description: 面向全员的内部创意孵化与共创社区，向运维平台提交创意提审包并消费处理结果。
+    secret: "change-this-idea-garden-key"
+    supports_a2a: false
+    is_sub_management_platform: false
+    a2aresponsibility: ""
+    is_management_entry: true
+    supports_auto_ops: true
     a2a_max_inflight: null

@@ -9,6 +9,7 @@
 ```text
 middleware-service-deploy/
 ├── README.md
+├── CHANGELOG.md                  # 跨仓库升级与环境变量变更记录
 ├── docker-compose.yml            # 生产部署
 ├── docker-compose.dev.yml        # IDE 开发，仅运行 RabbitMQ 和 Redis
 ├── .env.example                 # 统一部署参数模板
@@ -34,7 +35,7 @@ cp platform.yaml.example platform.yaml
 
 修改 `.env` 中 RabbitMQ 和 Redis 的密码；不要使用示例值。修改 platform.yaml 中每个平台的 secret，代号与密钥必须唯一。注册中心代码须与 `RABBITMQ_REGISTRY_PLATFORM_CODE` 一致，默认 registry。
 
-platform.yaml 示例包含 registry、knowledge-accumulation、platform-a、ops-platform 和 idea-garden。knowledge-accumulation 用于用户总表、主用户三分区画像全表同步、登录成功缓存及管理员总表接口；若使用用户登录或画像同步功能，必须保留这个固定平台代码并设置独立密钥。ops-platform 用于用户反馈通道开关、整批拉取与清理、截图读取及处理结果发布，以及消费创意提审包并发布创意处理结果，需与 `FEEDBACK_OPS_PLATFORM_CODE` 一致。idea-garden 用于发布创意提审包并消费运维处理结果，需与 `IDEA_SUBMISSION_SOURCE_PLATFORM_CODE` 一致。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入及主用户三分区画像全表同步仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 supports_a2a（是否参与 A2A 协议）、is_sub_management_platform（是否为子管理平台）、is_management_entry（是否为管理平台入口）和 supports_auto_ops（是否参与自动化运维），四个标记独立、默认 false，按实际情况设置，不改变平台登录、反馈及消息流权限。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true，并填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
+platform.yaml 示例包含 registry、knowledge-accumulation、platform-a、ops-platform 和 idea-garden。knowledge-accumulation 用于用户总表、主用户三分区画像全表同步、登录成功缓存及管理员总表接口；若使用用户登录或画像同步功能，必须保留这个固定平台代码并设置独立密钥。ops-platform 用于用户反馈通道开关、整批拉取与清理、截图读取及处理结果发布，消费创意提审包并发布创意处理结果，并作为运维总控参与主 Agent 双向消息总线与智能平台多群协作（免于 `supports_agent_channel` 准入开关限制），需与 `FEEDBACK_OPS_PLATFORM_CODE` 一致。idea-garden 用于发布创意提审包并消费运维处理结果，需与 `IDEA_SUBMISSION_SOURCE_PLATFORM_CODE` 一致，同时示例开启了 `supports_agent_channel: true`。registry 与 knowledge-accumulation 均可全量同步用户与管理员，单用户资料更新及管理员单条增删由 registry 操作，用户登录缓存写入及主用户三分区画像全表同步仅 knowledge-accumulation 可操作。platform/list 返回全部配置平台及 `supports_a2a`（是否参与 A2A 协议）、`is_sub_management_platform`（是否为子管理平台）、`is_management_entry`（是否为管理平台入口）、`supports_auto_ops`（是否参与自动化运维）和 `supports_agent_channel`（是否具备主 Agent 智能并参与 `ops-platform` 智能化管理总线），五个标记独立、默认 false：前四个仅作元数据透传，而 `supports_agent_channel` 同时作为 `agent-channel` 与 `agent-group` 的强制准入门禁（非运维业务平台未开启时返回 403）。平台 A2A 子平台接口要求 supports_a2a 和 is_sub_management_platform 同时为 true，并填写非空 a2aresponsibility，说明后续 A2A 协作职责，例如“负责解答合同相关问题。”；其他平台默认空字符串，平台列表同步返回。原 show_in_list 已移除，旧 platform.yaml 需删除该字段后再更新后端。
 
 description 支持 Markdown 字符串，可用 YAML 的 `|` 保留换行；后端原样返回，展示由调用端渲染。密钥直接写在 YAML 中，不展开环境变量。
 
@@ -92,6 +93,15 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `FEEDBACK_RESULT_MAX_PER_PLATFORM`、`FEEDBACK_RESULT_LEASE_SECONDS`、`FEEDBACK_RESULT_RECEIPT_TTL_SECONDS` | 各子平台处理结果队列最多 1000 条，认领租约 300 秒，ack 回执保留 86400 秒。 |
 | `IDEA_SUBMISSION_SOURCE_PLATFORM_CODE` | 默认 idea-garden，创意园源平台代号，须与 platform.yaml 一致且不同于 `FEEDBACK_OPS_PLATFORM_CODE`。 |
 | `IDEA_SUBMISSION_QUEUE_MAX_SIZE`、`IDEA_SUBMISSION_LEASE_SECONDS`、`IDEA_SUBMISSION_RECEIPT_TTL_SECONDS` | 创意提审与处理结果双向队列各自最多 1000 条，认领租约 300 秒，ack 及去重回执保留 86400 秒。 |
+| `AGENT_CHANNEL_LEASE_SECONDS`、`AGENT_CHANNEL_DEDUP_TTL_SECONDS` | 主 Agent 消息总线单条认领租约 60 秒、发布/确认幂等与去重保留 604800 秒（7 天）。 |
+| `AGENT_CHANNEL_MAX_CONTENT_BYTES`、`AGENT_CHANNEL_MAX_QUEUE_DEPTH`、`AGENT_CHANNEL_ALLOWED_PLATFORMS` | 单条消息 `content` 上限 262144 字节（256 KiB），单队列积压深度上限 10000 条；`ALLOWED_PLATFORMS` 默认空（允许所有已开启 `supports_agent_channel: true` 的非运维平台），填逗号分隔代号时进一步收紧白名单。 |
+| `AGENT_CHANNEL_MAX_FILE_BYTES`、`AGENT_CHANNEL_MAX_ATTACHMENTS_PER_MESSAGE` | 主 Agent 总线临时 PDF 单文件上限 20971520 字节（20 MiB），单条消息最多绑定 5 个附件；存储目录固定由 Compose 注入 `/workspace/data/agent-channel-files`。 |
+| `AGENT_CHANNEL_UNBOUND_FILE_TTL_SECONDS`、`AGENT_CHANNEL_FILE_TTL_SECONDS`、`AGENT_CHANNEL_JANITOR_INTERVAL_SECONDS` | 未绑定 PDF 过期 3600 秒、已绑定 PDF 保留 604800 秒、后台孤儿 PDF 扫描周期 300 秒。 |
+| `AGENT_GROUP_LOBBY_NAME`、`AGENT_GROUP_LOBBY_DESCRIPTION` | 默认全体智能平台协作群（`lobby`）展示名称与简介。 |
+| `AGENT_GROUP_MAX_CUSTOM_ROOMS`、`AGENT_GROUP_MAX_MEMBERS_PER_ROOM` | 活跃专题群数量上限 100 个，单群最多 50 个业务平台成员。 |
+| `AGENT_GROUP_MAX_CONTENT_BYTES`、`AGENT_GROUP_MAX_MENTIONS_PER_MESSAGE` | 群消息纯 Markdown `content` 上限 65536 字节（64 KiB），单条最多显式 `@` 20 个成员。 |
+| `AGENT_GROUP_MAX_MESSAGES_PER_ROOM`、`AGENT_GROUP_MESSAGE_RETENTION_SECONDS`、`AGENT_GROUP_DEDUP_TTL_SECONDS` | 单群最多保留 5000 条消息、消息保留 2592000 秒（30 天），发布幂等窗口 604800 秒（7 天）。 |
+| `AGENT_GROUP_RATE_LIMIT_WINDOW_SECONDS`、`AGENT_GROUP_RATE_LIMIT_MAX_MESSAGES`、`AGENT_GROUP_MAX_CONSECUTIVE_AGENT_TURNS` | 业务平台滑窗频控（默认 600 秒内最多 10 条）与纯 Agent 连续互 `@` 熔断阈值（默认 6 轮）。 |
 | `PLATFORM_A2A_MAX_INFLIGHT_PER_PLATFORM` | 默认消费窗口 3，范围 1～100；平台 YAML 的 a2a_max_inflight 可覆盖。 |
 | `PLATFORM_A2A_MAX_TASKS_PER_PLATFORM` | 子平台未完成请求和顶层未确认单聊反馈各自最多 1000 条。 |
 | `PLATFORM_A2A_LEASE_SECONDS` | 请求与单聊反馈租约 300 秒，使用对应 pull 显式续租。 |
@@ -104,7 +114,7 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 | `REDIS_DB`、`REDIS_KEY_PREFIX`、`REDIS_MAX_CONNECTIONS` | 默认 0、middleware-service、20。 |
 | `INGESTION_CACHE_*`、`REVIEW_CACHE_*`、`DELETION_CACHE_*`、`DELETION_REVIEW_CACHE_*`、`FILE_PERMISSION_CACHE_*` | 五类独立预取缓存，每个平台每流默认 100 条、4194304 字节原始负载。 |
 
-用户资料、主用户三分区画像、登录 token 映射、平台管理员、用户反馈批次与处理结果队列、创意提审与处理结果双向队列以及平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
+用户资料、主用户三分区画像、登录 token 映射、平台管理员、用户反馈批次与处理结果队列、创意提审与处理结果双向队列、主 Agent 双向消息总线队列、智能平台多群协作房间/消息/游标以及平台 A2A 请求及反馈存储在 Redis。平台会话、消息预取与发布锁仍在单进程内存中，保持后端单实例。模板不注入尚未接入的 Stream 保留时间或容量预留参数。
 
 ---
 
@@ -127,6 +137,28 @@ RabbitMQ 与 Redis 只通过 Compose 内部网络供后端访问，分别为 rab
 - **下行处理结果队列**（`/middleware-service/api/idea-submission-results/*`）：由 `ops-platform` 按 `(submission_id, status)` 去重发布审核或落地状态结果，`idea-garden` 按 FIFO 顺序单条 `pull` 与 `ack`。
 
 升级时确认 `platform.yaml` 已配置 `idea-garden` 与 `ops-platform`，按需在 `.env` 调整 `IDEA_SUBMISSION_*` 参数并执行 `docker compose up -d --build --wait backend`。
+
+---
+
+## 主 Agent 双向消息总线
+
+使用现有 Redis 与独立临时附件卷 `agent-channel-files`（挂载至 `/workspace/data/agent-channel-files`）提供 `ops-platform` 与开启 `supports_agent_channel: true` 的业务应用主 Agent 之间的异步线性对话与提案闭环通道（八个 HTTP 接口）。接口契约见[主 Agent 双向消息总线 API](middleware-service/description/api/agent-channel.md)，设计与配置见[主 Agent 双向消息总线服务](middleware-service/description/capability/application/agent-channel.md)。
+
+- **上行与下行队列**：业务应用向全局 `to-ops` 队列发布消息并由 `ops-platform` 顺序 `pull`/`ack`；`ops-platform` 按 `target_platform_code` 向物理隔离的 `to-app:{platform_code}` 队列定向发布，各业务应用仅认领并确认自己的下行消息。
+- **纯 PDF 临时中转**：支持先上传纯 PDF（魔数 `%PDF-` 校验，默认单文件最大 20 MiB，单条消息最多 5 个），再在 `publish` 时绑定 `attachment_ids`；消息 `ack` 后立即清理对应文件，后台任务按 TTL 定期清理过期孤儿文件。
+
+升级时为参与智能化管理的目标业务应用在 `platform.yaml` 设置 `supports_agent_channel: true`（`ops-platform` 免开关限制，默认具备总控权限），按需补充 `AGENT_CHANNEL_*` 参数并执行 `docker compose up -d --build --wait backend`。
+
+---
+
+## 智能业务平台多群协作通道
+
+复用现有 Redis 实现 `ops-platform` 与开启 `supports_agent_channel: true` 的智能业务平台之间的多群协作底座（十一个 HTTP 接口），不新增 RabbitMQ 流或数据卷。接口契约见[智能平台多群协作 API](middleware-service/description/api/agent-group.md)，设计与配置见[智能业务平台多群协作服务](middleware-service/description/capability/application/agent-group.md)。
+
+- **全员大群与运维托管专题群**：服务启动时自动幂等初始化不可解散的 `lobby` 全员协作大群（同步所有开启 `supports_agent_channel: true` 的业务平台与 `ops-platform`），并支持由 `ops-platform` 创建、更新、拉人、踢人、解散专题群以及对指定业务平台单群禁言/解禁。
+- **保序归并拉取与防风暴护栏**：`pull` 自动跳过自己发的普通 `message`（保留所有 `system_event` 供各方同步生命周期变化），支持全局游标单调推进、显式 `mentions` 唤醒提示、业务平台滑窗限流以及连续纯 Agent 互 `@` 熔断（必须由 `ops-platform` 人工发言破局）。
+
+升级时与 `agent-channel` 共用 `supports_agent_channel: true` 门禁，按需在 `.env` 补充 `AGENT_GROUP_*` 参数并执行 `docker compose up -d --build --wait backend`。
 
 ---
 
@@ -189,6 +221,7 @@ docker compose up -d --no-deps --wait rabbitmq
 | `backend-files` | `/workspace/data/ingestion-request/file` | 待入库请求附件，registry ack 后清理。 |
 | `deletion-files` | `/workspace/data/deletion-request/file` | 兼容历史带附件删除申请；新删除申请不上传文件。 |
 | `feedback-files` | `/workspace/data/feedback/file` | 用户反馈临时截图，仅 `ops-platform` 可读取，结批 `ack` 成功后统一清理。 |
+| `agent-channel-files` | `/workspace/data/agent-channel-files` | 主 Agent 双向消息总线临时 PDF 附件，消息 `ack` 成功后立即删除并由后台定时清理过期孤儿文件。 |
 
 Redis 使用 AOF everysec、无周期 RDB，异常断电不保证零丢失。当前两个中间件均为单节点，不提供高可用；持久卷不能替代备份。不要通过 `docker compose down -v` 更新配置，它会删除持久卷中的业务数据。
 
@@ -198,7 +231,7 @@ docker compose exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ping'
 docker compose exec rabbitmq rabbitmq-diagnostics -q check_running
 ```
 
-停止容器可使用 `docker compose stop`，保留命名卷。备份和恢复时需同时考虑 RabbitMQ 消息引用的入库附件，以及 Redis 反馈元数据与 `feedback-files` 卷，保持消息、消费状态和文件的一致性。
+停止容器可使用 `docker compose stop`，保留命名卷。备份和恢复时需同时考虑 RabbitMQ 消息引用的入库附件，以及 Redis 元数据、`feedback-files` 卷与 `agent-channel-files` 卷，保持消息、消费状态和文件的一致性。
 
 原个人助理任务队列已从后端移除，本次同步下线 `assistant-files` 卷及 `ASSISTANT_*` 环境变量；生产升级确认旧卷无保留需求后，可按需手动执行 `docker volume rm` 清理历史孤立卷。
 
